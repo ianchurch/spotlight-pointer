@@ -339,7 +339,13 @@ impl LiveState {
     }
 
     pub fn apply_gyro_delta(&mut self, dx: i16, dy: i16) {
-        let scale = self.config.gyro_sensitivity.clamp(0.2, 4.0) * 1.45;
+        // Windows physical resolutions (e.g. 2880x1920 HiDPI) use 1.45; Linux Wayland/X11
+        // logical coordinates (e.g. 1920x1080) use a calmer 0.88 for equivalent screen feel.
+        #[cfg(target_os = "linux")]
+        let base_mult = 0.88_f32;
+        #[cfg(not(target_os = "linux"))]
+        let base_mult = 1.45_f32;
+        let scale = self.config.gyro_sensitivity.clamp(0.15, 4.0) * base_mult;
         if self.is_all_displays_mode() {
             let nx = self.virtual_pos.0 + dx as f32 * scale;
             let ny = self.virtual_pos.1 + dy as f32 * scale;
@@ -415,7 +421,14 @@ pub struct SharedApp {
     pub ui_wake: (Mutex<bool>, Condvar),
     /// Wakes the HID++ worker thread immediately out of offline backoff sleep.
     pub hid_wake: Arc<(Mutex<bool>, Condvar)>,
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub overlay_wake_hwnd: std::sync::atomic::AtomicIsize,
+    #[cfg(target_os = "linux")]
+    pub linux_overlay_ready: AtomicBool,
+    #[cfg(target_os = "linux")]
+    pub linux_clock_ready: AtomicBool,
+    #[cfg(target_os = "linux")]
+    pub linux_overlay_wake: (Mutex<bool>, Condvar),
 }
 
 impl SharedApp {
@@ -430,6 +443,12 @@ impl SharedApp {
             ui_wake: (Mutex::new(false), Condvar::new()),
             hid_wake: Arc::new((Mutex::new(false), Condvar::new())),
             overlay_wake_hwnd: std::sync::atomic::AtomicIsize::new(0),
+            #[cfg(target_os = "linux")]
+            linux_overlay_ready: AtomicBool::new(false),
+            #[cfg(target_os = "linux")]
+            linux_clock_ready: AtomicBool::new(false),
+            #[cfg(target_os = "linux")]
+            linux_overlay_wake: (Mutex::new(false), Condvar::new()),
         }
     }
 
@@ -459,6 +478,7 @@ impl SharedApp {
         }
     }
 
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub fn request_resync(&self) {
         self.resync_requested.store(true, Ordering::Release);
         self.wake_hid_worker();
@@ -467,6 +487,24 @@ impl SharedApp {
     pub fn request_force_reconnect(&self) {
         self.force_reconnect_requested.store(true, Ordering::Release);
         self.wake_hid_worker();
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn has_native_linux_overlay(&self) -> bool {
+        self.linux_overlay_ready.load(Ordering::Acquire)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn has_native_linux_clock(&self) -> bool {
+        self.linux_clock_ready.load(Ordering::Acquire)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn wake_linux_overlay(&self) {
+        if let Ok(mut flag) = self.linux_overlay_wake.0.lock() {
+            *flag = true;
+            self.linux_overlay_wake.1.notify_all();
+        }
     }
 
     pub fn notify_ui(&self) {
@@ -486,6 +524,10 @@ impl SharedApp {
             if hwnd != 0 {
                 crate::platform::post_overlay_sync(hwnd);
             }
+        }
+        #[cfg(target_os = "linux")]
+        {
+            self.wake_linux_overlay();
         }
     }
 }

@@ -7,4 +7,5 @@ Icon=spotlight-pointer
 Terminal=false
 Categories=Utility;Office;Presentation;
 Keywords=logitech;spotlight;presentation;pointer;magnifier;
+StartupWMClass=spotlight-pointer
 StartupNotify=false

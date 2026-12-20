@@ -1635,8 +1635,15 @@ mod imp {
         let Ok(atom_reply) = atom_cookie.reply() else {
             return String::new();
         };
-        let Ok(prop_cookie) =
-            conn.randr_get_output_property(output, atom_reply.atom, 0, 0, 128, false, false)
+        let Ok(prop_cookie) = conn.randr_get_output_property(
+            output,
+            atom_reply.atom,
+            x11rb::protocol::xproto::AtomEnum::ANY,
+            0,
+            128,
+            false,
+            false,
+        )
         else {
             return String::new();
         };
@@ -1671,7 +1678,116 @@ mod imp {
         0
     }
 
-    pub fn start_platform_worker(_app: Arc<SharedApp>) {}
+    pub fn start_platform_worker(app: Arc<SharedApp>) {
+        use std::sync::atomic::Ordering;
+        use std::time::Duration;
+
+        // Initialize synchronously (~2 ms) so `linux_overlay_ready` / `linux_clock_ready`
+        // are guaranteed true before `eframe` renders frame 1.
+        let mut overlay = crate::overlay_linux::NativeLinuxOverlay::new();
+        let mut clock = crate::overlay_linux::NativeLinuxClockOverlay::new();
+        if overlay.is_some() {
+            app.linux_overlay_ready.store(true, Ordering::Release);
+        } else {
+            crate::diag::log(
+                "Linux platform worker: native ARGB overlay unavailable; falling back to egui viewport",
+            );
+        }
+        if clock.is_some() {
+            app.linux_clock_ready.store(true, Ordering::Release);
+        }
+        if overlay.is_none() && clock.is_none() {
+            return;
+        }
+
+        std::thread::spawn(move || {
+            while !app.stop_requested.load(Ordering::Acquire) {
+                let snapshot = app.state.lock().ok().map(|mut st| {
+                    let pointer_job = st.active_overlay_mode().map(|mode| {
+                        let (cx, cy, mon, _all) = st.resolve_overlay_screen_pos();
+                        (mode, mon, cx, cy)
+                    });
+                    (
+                        pointer_job,
+                        st.clock_monitor.clone(),
+                        st.monitors.clone(),
+                        st.config.clone(),
+                    )
+                });
+
+                let mut pointer_active = false;
+                let mut clock_enabled = false;
+                let mut clock_dragging = false;
+
+                if let Some((pointer_job, clock_mon, all_mons, cfg)) = snapshot {
+                    clock_enabled = cfg.clock_enabled;
+                    if let Some(ov) = overlay.as_mut() {
+                        if let Some((mode, mon, cx, cy)) = pointer_job {
+                            ov.render(mode, &mon, cx, cy, &cfg);
+                            pointer_active = true;
+                        } else {
+                            ov.hide();
+                        }
+                    }
+
+                    if let Some(clk) = clock.as_mut() {
+                        clk.update(&clock_mon, &all_mons, &cfg);
+                        clock_dragging = clk.is_dragging();
+
+                        if let Some(pos) = clk.take_committed_pos() {
+                            if let Ok(mut st) = app.state.lock() {
+                                st.config.clock_custom_pos = Some(pos);
+                                st.config.save();
+                                st.config_dirty = false;
+                            }
+                            app.notify_ui();
+                        }
+                        if clk.take_double_clicked() {
+                            crate::diag::log("Native clock overlay double-clicked -> opening Settings");
+                            if let Ok(mut st) = app.state.lock() {
+                                st.show_settings_requested = true;
+                            }
+                            app.notify_ui();
+                        }
+                    }
+                }
+
+                let wait_dur = if clock_dragging {
+                    Duration::from_millis(8)
+                } else if pointer_active {
+                    Duration::from_millis(16)
+                } else if clock_enabled && clock.is_some() {
+                    Duration::from_millis(33)
+                } else {
+                    Duration::from_millis(250)
+                };
+
+                if let Ok(mut woken) = app.linux_overlay_wake.0.lock() {
+                    if *woken {
+                        *woken = false;
+                    } else {
+                        let (mut guard, _) = app
+                            .linux_overlay_wake
+                            .1
+                            .wait_timeout(woken, wait_dur)
+                            .unwrap_or_else(|e| e.into_inner());
+                        *guard = false;
+                    }
+                } else {
+                    std::thread::sleep(wait_dur);
+                }
+            }
+
+            if let Some(ov) = overlay.as_mut() {
+                ov.hide();
+            }
+            if let Some(clk) = clock.as_mut() {
+                clk.hide();
+            }
+            app.linux_overlay_ready.store(false, Ordering::Release);
+            app.linux_clock_ready.store(false, Ordering::Release);
+        });
+    }
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
@@ -1906,6 +2022,13 @@ pub fn parse_mutter_display_state(raw: &str) -> Vec<MonitorRect> {
                 continue;
             };
             let scale = parts[2].trim().parse::<f32>().unwrap_or(1.0).clamp(0.5, 4.0);
+            let transform = parts[3]
+                .trim()
+                .strip_prefix("uint32 ")
+                .unwrap_or(parts[3].trim())
+                .trim()
+                .parse::<u32>()
+                .unwrap_or(0);
             let is_primary = parts[4].trim() == "true";
 
             let mut connector = String::new();
@@ -1920,7 +2043,7 @@ pub fn parse_mutter_display_state(raw: &str) -> Vec<MonitorRect> {
             }
 
             let phys = phys_map.get(&connector);
-            let (phys_w, phys_h, friendly_name, is_internal) = match phys {
+            let (raw_w, raw_h, friendly_name, is_internal) = match phys {
                 Some(p) => (p.width, p.height, p.friendly_name.clone(), p.is_builtin),
                 None => (
                     1920,
@@ -1928,6 +2051,12 @@ pub fn parse_mutter_display_state(raw: &str) -> Vec<MonitorRect> {
                     String::new(),
                     connector.starts_with("eDP") || connector.starts_with("LVDS"),
                 ),
+            };
+            // Mutter transforms 1, 3, 5, 7 represent 90° / 270° rotations (swapped width/height).
+            let (phys_w, phys_h) = if transform % 2 == 1 {
+                (raw_h, raw_w)
+            } else {
+                (raw_w, raw_h)
             };
             let width = ((phys_w as f32) / scale).round().max(320.0) as i32;
             let height = ((phys_h as f32) / scale).round().max(240.0) as i32;

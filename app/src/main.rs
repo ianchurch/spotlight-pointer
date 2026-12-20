@@ -7,6 +7,8 @@ mod capture;
 mod config;
 mod diag;
 mod hidpp;
+#[cfg(target_os = "linux")]
+mod overlay_linux;
 #[cfg(windows)]
 mod overlay_win;
 mod platform;
@@ -48,7 +50,11 @@ struct SpotlightSettingsApp {
     #[cfg(not(windows))]
     was_visible: bool,
     #[cfg(not(windows))]
+    captured_for_press: bool,
+    #[cfg(not(windows))]
     linux_clock_last_pos: Option<(i32, i32)>,
+    #[cfg(not(windows))]
+    last_config_save: Instant,
 
     screenshot_path: Option<String>,
     screenshot_requested: bool,
@@ -93,7 +99,11 @@ impl SpotlightSettingsApp {
             #[cfg(not(windows))]
             was_visible: false,
             #[cfg(not(windows))]
+            captured_for_press: false,
+            #[cfg(not(windows))]
             linux_clock_last_pos: None,
+            #[cfg(not(windows))]
+            last_config_save: Instant::now(),
             screenshot_path,
             screenshot_requested: false,
             screenshot_saved: false,
@@ -167,6 +177,7 @@ impl SpotlightSettingsApp {
     }
 
     fn draw_settings_ui(&mut self, ctx: &egui::Context) {
+        #[cfg_attr(not(windows), allow(unused_mut))]
         let mut hide_clicked = false;
         let mut quit_clicked = false;
         let mut refresh_monitors = false;
@@ -187,10 +198,23 @@ impl SpotlightSettingsApp {
             )
             .show(ctx, |ui| {
                 // --- Compact Top Header + Status Strip ---
-                let (banner_rect, _) = ui.allocate_exact_size(
+                let (banner_rect, banner_resp) = ui.allocate_exact_size(
                     egui::vec2(ui.available_width(), 40.0),
-                    egui::Sense::hover(),
+                    egui::Sense::click_and_drag(),
                 );
+                #[cfg(not(windows))]
+                {
+                    if banner_resp.hovered() {
+                        ctx.set_cursor_icon(egui::CursorIcon::Grab);
+                    }
+                    // Start native compositor drag directly on pointer press so Wayland
+                    // receives the valid wl_pointer button serial immediately.
+                    if banner_resp.hovered() && ui.input(|i| i.pointer.primary_pressed()) {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                    }
+                }
+                #[cfg(windows)]
+                let _ = banner_resp;
                 ui.painter()
                     .rect_filled(banner_rect, 0.0, egui::Color32::from_rgb(209, 238, 0));
                 ui.painter().text(
@@ -206,6 +230,7 @@ impl SpotlightSettingsApp {
                     .fill(egui::Color32::from_rgb(32, 34, 42))
                     .inner_margin(egui::Margin::symmetric(14.0, 8.0))
                     .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {
                             if let Some(dev) = &st.remote {
                                 let dot = if st.remote_held {
@@ -480,6 +505,51 @@ impl SpotlightSettingsApp {
                                             trigger_overlay_sync = true;
                                         }
                                     });
+                                    #[cfg(target_os = "linux")]
+                                    if platform::is_wayland() {
+                                        ui.horizontal(|ui| {
+                                            match capture::wayland_capture_status() {
+                                                capture::WaylandCaptureStatus::Active => {
+                                                    ui.label(
+                                                        egui::RichText::new("Live capture ready")
+                                                            .size(11.0)
+                                                            .color(egui::Color32::from_rgb(130, 225, 145)),
+                                                    );
+                                                    if ui
+                                                        .small_button("Switch Screen")
+                                                        .on_hover_text(
+                                                            "Pick a different display (e.g. external projector) for live Magnifier",
+                                                        )
+                                                        .clicked()
+                                                    {
+                                                        st.config.wayland_screencast_token = None;
+                                                        st.config_dirty = true;
+                                                        capture::restart_wayland_portal_capture();
+                                                    }
+                                                }
+                                                capture::WaylandCaptureStatus::PendingApproval => {
+                                                    ui.label(
+                                                        egui::RichText::new("Approve Ubuntu screen share dialog…")
+                                                            .size(11.0)
+                                                            .color(egui::Color32::from_rgb(245, 200, 95)),
+                                                    );
+                                                }
+                                                capture::WaylandCaptureStatus::Idle => {
+                                                    if ui.button("Enable Live Magnifier").clicked() {
+                                                        capture::start_wayland_portal_capture(
+                                                            st.config.wayland_screencast_token.clone(),
+                                                            true,
+                                                        );
+                                                    }
+                                                }
+                                                capture::WaylandCaptureStatus::DeniedOrUnavailable => {
+                                                    if ui.button("Retry Live Magnifier").clicked() {
+                                                        capture::start_wayland_portal_capture(None, true);
+                                                    }
+                                                }
+                                            }
+                                        });
+                                    }
                                 });
                             }
 
@@ -526,7 +596,7 @@ impl SpotlightSettingsApp {
                                             .add(
                                                 egui::Slider::new(
                                                     &mut st.config.clock_size,
-                                                    18.0..=96.0,
+                                                    18.0..=240.0,
                                                 )
                                                 .suffix(" px")
                                                 .fixed_decimals(0),
@@ -746,7 +816,7 @@ impl SpotlightSettingsApp {
                                             .add(
                                                 egui::Slider::new(
                                                     &mut st.config.gyro_sensitivity,
-                                                    0.3..=3.0,
+                                                    0.2..=3.0,
                                                 )
                                                 .suffix("x")
                                                 .fixed_decimals(2),
@@ -845,12 +915,24 @@ impl SpotlightSettingsApp {
                                         .color(egui::Color32::from_rgb(130, 136, 150)),
                                 );
                                 #[cfg(not(windows))]
-                                if platform::is_wayland() {
-                                    ui.label(
-                                        egui::RichText::new("Wayland: keep window open behind slides")
-                                            .size(10.5)
-                                            .color(egui::Color32::from_rgb(130, 136, 150)),
-                                    );
+                                {
+                                    #[cfg(target_os = "linux")]
+                                    let hint = if self.app.has_native_linux_clock() {
+                                        "Double-click clock anytime to reopen"
+                                    } else if platform::is_wayland() {
+                                        "Wayland: keep window open behind slides"
+                                    } else {
+                                        ""
+                                    };
+                                    #[cfg(not(target_os = "linux"))]
+                                    let hint = "";
+                                    if !hint.is_empty() {
+                                        ui.label(
+                                            egui::RichText::new(hint)
+                                                .size(10.5)
+                                                .color(egui::Color32::from_rgb(130, 136, 150)),
+                                        );
+                                    }
                                 }
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
@@ -867,7 +949,6 @@ impl SpotlightSettingsApp {
                                         }
                                         #[cfg(not(windows))]
                                         if !self.is_screenshot_mode()
-                                            && !platform::is_wayland()
                                             && ui.button("Minimize").clicked()
                                         {
                                             ctx.send_viewport_cmd(
@@ -937,6 +1018,11 @@ impl SpotlightSettingsApp {
 
     #[cfg(not(windows))]
     fn render_linux_overlay(&mut self, ctx: &egui::Context) {
+        #[cfg(target_os = "linux")]
+        if self.app.has_native_linux_overlay() {
+            // Native 32-bit ARGB X11/XWayland overlay thread owns pointer/magnifier rendering.
+            return;
+        }
         let is_wayland = platform::is_wayland();
         let job = {
             if let Ok(mut st) = self.app.state.lock() {
@@ -973,13 +1059,17 @@ impl SpotlightSettingsApp {
                 self.capturer.on_release();
                 self.magnifier_tex = None;
                 self.was_visible = false;
+                self.captured_for_press = false;
             }
             return;
         };
 
-        if !self.was_visible {
+        self.was_visible = true;
+        // Lazily capture screen snapshot ONLY when actually in Magnifier mode so
+        // RedDot laser pointer presses have zero capture latency or subprocess overhead.
+        if mode == PointerMode::Magnifier && !self.captured_for_press {
             self.capturer.on_press(mon.clone());
-            self.was_visible = true;
+            self.captured_for_press = true;
         }
 
         let vp_id = egui::ViewportId::from_hash_of("spotlight_linux_overlay");
@@ -1100,6 +1190,11 @@ impl SpotlightSettingsApp {
 
     #[cfg(not(windows))]
     fn render_linux_clock_overlay(&mut self, ctx: &egui::Context) {
+        #[cfg(target_os = "linux")]
+        if self.app.has_native_linux_clock() {
+            // Native 32-bit ARGB X11/XWayland clock overlay thread owns clock rendering & drag.
+            return;
+        }
         let job = {
             if let Ok(st) = self.app.state.lock() {
                 if st.config.clock_enabled {
@@ -1122,9 +1217,11 @@ impl SpotlightSettingsApp {
         };
 
         let text = config::format_local_time(cfg.clock_24h, cfg.clock_show_seconds);
-        let font_sz = cfg.clock_size.clamp(18.0, 96.0);
-        let est_w = (text.len() as f32 * font_sz * 0.62 + font_sz * 0.9).max(96.0);
-        let est_h = font_sz * 1.48;
+        let font_sz = cfg.clock_size.clamp(18.0, 240.0);
+        let max_w = (mon.width as f32 - 32.0).max(160.0);
+        let max_h = (mon.height as f32 - 32.0).max(64.0);
+        let est_w = (text.len() as f32 * font_sz * 0.62 + font_sz * 0.9).clamp(96.0, max_w);
+        let est_h = (font_sz * 1.48).clamp(32.0, max_h);
         let margin = 20.0_f32;
         let (x, y) = if let Some((cx, cy)) = cfg.clock_custom_pos {
             let dl = all_mons.iter().map(|m| m.left).min().unwrap_or(mon.left) as f32;
@@ -1259,7 +1356,19 @@ impl SpotlightSettingsApp {
                 st.config_dirty = false;
             }
         }
-        ctx.request_repaint_after(Duration::from_millis(250));
+        // Sleep until the next visible clock tick instead of repainting 4x/sec while idle.
+        // Pointer/drag/click input events still wake egui immediately.
+        let repaint_delay = if cfg.clock_show_seconds {
+            Duration::from_millis(500)
+        } else {
+            let secs_into_min = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() % 60)
+                .unwrap_or(0);
+            let secs_left = (60 - secs_into_min).clamp(1, 15);
+            Duration::from_secs(secs_left)
+        };
+        ctx.request_repaint_after(repaint_delay);
     }
 
     fn save_color_image_png(path: &str, image: &egui::ColorImage) -> Result<(), String> {
@@ -1284,6 +1393,13 @@ impl SpotlightSettingsApp {
 }
 
 impl eframe::App for SpotlightSettingsApp {
+    #[cfg(not(windows))]
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        // Ensure transparent Linux viewports (clock transparent bg & fallback overlay)
+        // clear to alpha=0 instead of opaque dark gray/black.
+        [0.0, 0.0, 0.0, 0.0]
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if !self.is_screenshot_mode() {
             let mut should_quit = false;
@@ -1353,6 +1469,23 @@ impl eframe::App for SpotlightSettingsApp {
             #[cfg(not(windows))]
             {
                 let _ = (self.last_sent_visible, should_close_only);
+                #[cfg(target_os = "linux")]
+                if let Some(tok) = capture::take_new_wayland_restore_token() {
+                    if let Ok(mut st) = self.app.state.lock() {
+                        st.config.wayland_screencast_token = Some(tok);
+                        st.config.save();
+                        st.config_dirty = false;
+                    }
+                }
+                if self.last_config_save.elapsed() >= Duration::from_secs(2) {
+                    if let Ok(mut st) = self.app.state.lock() {
+                        if st.config_dirty {
+                            st.config.save();
+                            st.config_dirty = false;
+                        }
+                    }
+                    self.last_config_save = Instant::now();
+                }
                 self.render_linux_overlay(ctx);
                 self.render_linux_clock_overlay(ctx);
             }
@@ -1410,6 +1543,8 @@ impl eframe::App for SpotlightSettingsApp {
             }
             self.app.stop_requested.store(true, Ordering::Release);
             self.app.wake_hid_worker();
+            #[cfg(target_os = "linux")]
+            self.app.wake_linux_overlay();
         }
         #[cfg(windows)]
         if self.quitting {
@@ -1639,6 +1774,19 @@ fn main() {
         );
 
         platform::start_platform_worker(Arc::clone(&shared));
+
+        #[cfg(target_os = "linux")]
+        if platform::is_wayland() {
+            let saved_tok = shared
+                .state
+                .lock()
+                .ok()
+                .and_then(|st| st.config.wayland_screencast_token.clone());
+            if saved_tok.is_some() {
+                // Restore previously approved ScreenCast stream silently (zero popup).
+                capture::start_wayland_portal_capture(saved_tok, false);
+            }
+        }
     }
 
     // On Windows (non-screenshot mode), run the Settings GUI strictly ON DEMAND using
@@ -1737,16 +1885,24 @@ fn main() {
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(SETTINGS_TITLE)
-        .with_inner_size(egui::vec2(380.0, 460.0))
-        .with_resizable(false)
+        .with_inner_size(egui::vec2(395.0, 515.0))
+        .with_min_inner_size(egui::vec2(385.0, 505.0))
+        .with_resizable(cfg!(not(windows)))
+        .with_minimize_button(true)
         .with_visible(true)
         .with_active(!screenshot_mode);
+    #[cfg(not(windows))]
+    {
+        // Match spotlight-pointer.desktop so GNOME Wayland/X11 displays the app icon in the dock.
+        viewport = viewport.with_app_id("spotlight-pointer");
+    }
     if let Some(icon) = load_app_icon() {
         viewport = viewport.with_icon(Arc::new(icon));
     }
 
     let screenshot_for_app = cli.screenshot_path.clone();
-    let start_panel = cli.start_with_panel;
+    // On Linux there is no hidden-to-tray loop yet, so keep Settings visible when launched directly.
+    let start_panel = cli.start_with_panel || cfg!(not(windows));
     let start_preview = cli.start_preview;
     let shared_for_app = Arc::clone(&shared);
     shared.settings_open.store(true, Ordering::Release);
@@ -1774,6 +1930,11 @@ fn main() {
 
     shared.stop_requested.store(true, Ordering::Release);
     shared.wake_hid_worker();
+    #[cfg(target_os = "linux")]
+    {
+        shared.wake_linux_overlay();
+        capture::shutdown_wayland_capture();
+    }
     std::thread::sleep(Duration::from_millis(120));
 
     if let Err(err) = run_result {
@@ -1969,5 +2130,22 @@ mod tests {
         assert!(!mons[1].is_internal);
         let picked = state::choose_auto_projector(&mons);
         assert_eq!(picked.friendly_name, "Crestron");
+    }
+
+    #[test]
+    fn mutter_wayland_handles_rotated_and_typed_empty_dicts() {
+        let sample = "(uint32 1, [\
+            (('eDP-1', 'SHP', '0x14a2', '0x00000000'), [('1920x1080@60.000', 1920, 1080, 60.0, 1.0, [1.0, 1.25], {'is-current': <true>, 'is-preferred': <true>})], {'is-builtin': <true>, 'display-name': <'Built-in display'>}), \
+            (('DP-1', 'DEL', 'DELL U2723QE', '0x00000002'), [('3840x2160@60.000', 3840, 2160, 60.0, 1.0, [1.0, 2.0], {'is-current': <true>})], {'is-builtin': <false>, 'display-name': <'DELL U2723QE'>})\
+        ], [\
+            (0, 0, 1.0, uint32 0, true, [('eDP-1', 'SHP', '0x14a2', '0x00000000')], @a{sv} {}), \
+            (1920, 0, 2.0, uint32 1, false, [('DP-1', 'DEL', 'DELL U2723QE', '0x00000002')], @a{sv} {})\
+        ], {})";
+        let mons = platform::parse_mutter_display_state(sample);
+        assert_eq!(mons.len(), 2);
+        assert_eq!((mons[0].width, mons[0].height), (1920, 1080));
+        // Transform 1 (90° portrait) swaps 3840x2160 -> 2160x3840, divided by 2.0 scale -> 1080x1920
+        assert_eq!((mons[1].width, mons[1].height), (1080, 1920));
+        assert_eq!(mons[1].dpi_scale, 200);
     }
 }

@@ -79,7 +79,7 @@ jobs:
           mkdir -p dist/spotlight-pointer-linux-x86_64
           cp app/target/release/spotlight-pointer dist/spotlight-pointer-linux-x86_64/
           cp install/install-ubuntu.sh dist/spotlight-pointer-linux-x86_64/
-          cp install/99-logitech-spotlight.rules dist/spotlight-pointer-linux-x86_64/
+          cp install/70-logitech-spotlight.rules dist/spotlight-pointer-linux-x86_64/
           cp install/spotlight-pointer.desktop dist/spotlight-pointer-linux-x86_64/
           cp app/assets/icon.png dist/spotlight-pointer-linux-x86_64/
           cp README.md LICENSE dist/spotlight-pointer-linux-x86_64/

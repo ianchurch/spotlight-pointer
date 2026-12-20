@@ -987,7 +987,7 @@ impl NativeClockOverlay {
         }
 
         let scale = dpi_scale.clamp(1.0, 3.0);
-        let font_px = (cfg.clock_size.clamp(16.0, 120.0) * scale).round() as i32;
+        let font_px = (cfg.clock_size.clamp(16.0, 240.0) * scale).round() as i32;
         let text = format_local_time(cfg.clock_24h, cfg.clock_show_seconds);
         let key = ClockRenderKey {
             text: text.clone(),
@@ -1071,8 +1071,8 @@ impl NativeClockOverlay {
 
             let pad_x = ((font_px as f32) * 0.42).round().max(10.0) as i32;
             let pad_y = ((font_px as f32) * 0.22).round().max(6.0) as i32;
-            let w = (text_sz.cx + pad_x * 2).clamp(48, 1600);
-            let h = (text_sz.cy + pad_y * 2).clamp(24, 600);
+            let w = (text_sz.cx + pad_x * 2).clamp(48, 2400);
+            let h = (text_sz.cy + pad_y * 2).clamp(24, 900);
 
             if !self.mask_surface.ensure(screen_dc, w, h)
                 || !self.out_surface.ensure(screen_dc, w, h)

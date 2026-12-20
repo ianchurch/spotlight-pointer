@@ -130,6 +130,10 @@ pub struct AppConfig {
     // Keyboard / mouse fallbacks (for testing without remote)
     pub allow_middle_mouse_fallback: bool,
     pub allow_f9_fallback: bool,
+
+    /// Optional Wayland xdg-desktop-portal ScreenCast restore token (Linux only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wayland_screencast_token: Option<String>,
 }
 
 impl Default for AppConfig {
@@ -157,6 +161,7 @@ impl Default for AppConfig {
             target_monitor_name: None,
             allow_middle_mouse_fallback: true,
             allow_f9_fallback: true,
+            wayland_screencast_token: None,
         }
     }
 }

@@ -2,8 +2,9 @@
 set -e
 
 if command -v udevadm >/dev/null 2>&1; then
+    rm -f /etc/udev/rules.d/99-logitech-spotlight.rules
     udevadm control --reload-rules || true
-    udevadm trigger || true
+    udevadm trigger --subsystem-match=hidraw || true
 fi
 
 if command -v gtk-update-icon-cache >/dev/null 2>&1; then

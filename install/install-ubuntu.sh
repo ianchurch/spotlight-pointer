@@ -13,7 +13,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 APP_DIR="${REPO_DIR}/app"
 BIN_DEST="/usr/local/bin/spotlight-pointer"
-UDEV_DEST="/etc/udev/rules.d/99-logitech-spotlight.rules"
+UDEV_DEST="/etc/udev/rules.d/70-logitech-spotlight.rules"
+OLD_UDEV_DEST="/etc/udev/rules.d/99-logitech-spotlight.rules"
 DESKTOP_DEST="/usr/share/applications/spotlight-pointer.desktop"
 ICON_DEST="/usr/share/icons/hicolor/256x256/apps/spotlight-pointer.png"
 AUTOSTART_DIR="${HOME}/.config/autostart"
@@ -39,7 +40,7 @@ done
 
 if [ "$UNINSTALL" = true ]; then
     echo "Uninstalling Spotlight Pointer..."
-    sudo rm -f "$BIN_DEST" "$UDEV_DEST" "$DESKTOP_DEST" "$ICON_DEST"
+    sudo rm -f "$BIN_DEST" "$UDEV_DEST" "$OLD_UDEV_DEST" "$DESKTOP_DEST" "$ICON_DEST"
     rm -f "$AUTOSTART_DEST"
     sudo udevadm control --reload-rules || true
     sudo udevadm trigger || true
@@ -56,7 +57,7 @@ DESKTOP_SRC=""
 if [ -f "${SCRIPT_DIR}/spotlight-pointer" ]; then
     BIN_SRC="${SCRIPT_DIR}/spotlight-pointer"
     ICON_SRC="${SCRIPT_DIR}/icon.png"
-    UDEV_SRC="${SCRIPT_DIR}/99-logitech-spotlight.rules"
+    UDEV_SRC="${SCRIPT_DIR}/70-logitech-spotlight.rules"
     DESKTOP_SRC="${SCRIPT_DIR}/spotlight-pointer.desktop"
 else
     echo "==> Checking Ubuntu build dependencies..."
@@ -87,7 +88,7 @@ else
     (cd "$APP_DIR" && cargo build --release)
     BIN_SRC="${TARGET_ROOT}/release/spotlight-pointer"
     ICON_SRC="${APP_DIR}/assets/icon.png"
-    UDEV_SRC="${SCRIPT_DIR}/99-logitech-spotlight.rules"
+    UDEV_SRC="${SCRIPT_DIR}/70-logitech-spotlight.rules"
     DESKTOP_SRC="${SCRIPT_DIR}/spotlight-pointer.desktop"
 fi
 
@@ -96,9 +97,10 @@ sudo install -m 755 "$BIN_SRC" "$BIN_DEST"
 
 if [ -f "$UDEV_SRC" ]; then
     echo "==> Installing Logitech Spotlight udev rules..."
+    sudo rm -f "$OLD_UDEV_DEST"
     sudo install -m 644 "$UDEV_SRC" "$UDEV_DEST"
     sudo udevadm control --reload-rules
-    sudo udevadm trigger
+    sudo udevadm trigger --subsystem-match=hidraw
 fi
 
 echo "==> Installing app icon and desktop launcher..."
@@ -125,5 +127,6 @@ echo "  - Run from terminal: spotlight-pointer --panel"
 echo "  - Test remote live:  spotlight-pointer --test-remote"
 echo "  - Note: If your Spotlight was already connected via Bluetooth, toggle Bluetooth"
 echo "    or press a button once after udev reload so the new permissions take effect."
-echo "  - Wayland note: Laser Pointer, Clock, and GNOME display detection work on Wayland."
-echo "    Keep the Settings window open behind your slides (do not minimize on GNOME Wayland)."
+echo "  - Wayland note: Laser Pointer, live PipeWire Magnifier, Clock, and GNOME display"
+echo "    detection work natively on Ubuntu Wayland. On first Magnifier use, approve"
+echo "    Ubuntu's one-time Share Screen dialog (with 'Remember this selection' checked)."

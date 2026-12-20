@@ -41,7 +41,7 @@ Download the `.deb` from [GitHub Releases](https://github.com/ianchurch/spotligh
 sudo apt install ./spotlight-pointer_*_amd64.deb
 ```
 
-This installs `/usr/bin/spotlight-pointer`, the desktop launcher/icon, and the udev rule (`/etc/udev/rules.d/99-logitech-spotlight.rules`) so no `sudo` is needed to talk to your Spotlight remote.
+This installs `/usr/bin/spotlight-pointer`, the desktop launcher/icon, and the udev rule (`/etc/udev/rules.d/70-logitech-spotlight.rules`) so no `sudo` is needed to talk to your Spotlight remote.
 
 ### Option B: Prebuilt Tarball or Build from Source
 ```bash
@@ -52,10 +52,9 @@ bash install/install-ubuntu.sh           # add --autostart for login start, --un
 
 ### Ubuntu Wayland vs. X11 Notes
 - **Wayland (Ubuntu 24.04 / 26.04 GNOME default):**
-  - HID++ 2.0 remote control (Bluetooth LE & USB), Laser Pointer overlay, draggable Clock, and GNOME Mutter multi-monitor / EDID projector detection all work natively on Wayland.
-  - **Keep Settings open behind your slides** rather than minimizing it (GNOME Wayland pauses frame callbacks for minimized windows).
-  - For live Magnifier screen capture on Wayland: works automatically with `grim` (wlroots/Sway/Hyprland/COSMIC), `spectacle` (KDE), or `gnome-screenshot` when installed; if your Wayland session blocks silent screen capture, Magnifier mode gracefully renders a crisp spotlight highlight ring instead.
-- **X11 (Xorg):** Full positioned multi-monitor / `All Displays` overlay and instantaneous `x11rb` live Magnifier capture out of the box.
+  - HID++ 2.0 remote control (Bluetooth LE & USB), native 32-bit ARGB click-through Laser Pointer & Magnifier overlays (above fullscreen slides without stealing focus), draggable Clock, and GNOME Mutter multi-monitor / EDID projector detection all work out of the box.
+  - **Live Magnifier on Wayland:** Uses `xdg-desktop-portal` ScreenCast + PipeWire (`gstreamer1.0-pipewire`, preinstalled on Ubuntu Desktop). On first use (or via **Enable Live Magnifier** in Settings), approve Ubuntu's one-time **Share Screen** prompt with **Remember this selection** checked—future launches reconnect silently with zero popups. Use **Switch Screen** in Settings if you later plug into an external projector. (On wlroots compositors with `grim`, silent capture also works automatically.)
+- **X11 (Xorg):** Native 32-bit ARGB multi-monitor / `All Displays` overlay and instantaneous `x11rb` live Magnifier capture out of the box with no portal prompt.
 
 ---
 
