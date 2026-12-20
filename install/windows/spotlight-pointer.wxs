@@ -1,0 +1,64 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <Package Name="Spotlight Pointer"
+           Manufacturer="Ian Church"
+           Version="$(var.ProductVersion)"
+           UpgradeCode="7B4C9E2A-6D1F-4A85-9C3E-2F1A8D5B4E70"
+           Scope="perUser"
+           InstallerVersion="500">
+
+    <SummaryInformation Description="Laser Pointer, Live Magnifier &amp; Clock overlay for Logitech Spotlight" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="AppIcon.ico" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/ianchurch/spotlight-pointer" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/ianchurch/spotlight-pointer" />
+
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtfPath)" />
+    <ui:WixUI Id="WixUI_Minimal" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Spotlight Pointer">
+          <Component Id="MainExecutable" Guid="B82E6F41-3C94-4E12-A5D8-91F7C204B3E6">
+            <RegistryValue Root="HKCU"
+                           Key="Software\SpotlightPointer\Install"
+                           Name="Installed"
+                           Type="integer"
+                           Value="1"
+                           KeyPath="yes" />
+            <File Id="SpotlightPointerExe" Source="$(var.ExePath)" />
+            <RemoveFolder Id="CleanInstallFolder" On="uninstall" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut" Guid="4F91D2A3-8E56-4B7C-8A19-63E4D1F82C50">
+        <Shortcut Id="ApplicationStartMenuShortcut"
+                  Name="Spotlight Pointer"
+                  Description="Laser Pointer, Live Magnifier &amp; Clock overlay for Logitech Spotlight"
+                  Target="[INSTALLFOLDER]spotlight-pointer.exe"
+                  Arguments="--panel"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="AppIcon.ico" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\SpotlightPointer\Install"
+                       Name="StartMenuShortcut"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="ProductFeature" Title="Spotlight Pointer" Level="1">
+      <ComponentRef Id="MainExecutable" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+
+  </Package>
+</Wix>

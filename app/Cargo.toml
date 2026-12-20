@@ -1,6 +1,6 @@
 [package]
 name = "spotlight-pointer"
-version = "0.3.0-rc.1"
+version = "0.3.0-rc.2"
 edition = "2021"
 description = "Lightweight, reliable open-source laser pointer, live magnifier, and clock overlay for Logitech Spotlight remotes (Windows & Linux)"
 license = "MIT"

@@ -25,7 +25,7 @@ jobs:
           cargo test
           cargo build --release
 
-      - name: Package Windows ZIP
+      - name: Package Windows ZIP & MSI
         shell: pwsh
         run: |
           $stage = "dist/spotlight-pointer-windows-x86_64"
@@ -36,10 +36,36 @@ jobs:
           Copy-Item "LICENSE" "$stage/"
           Compress-Archive -Path "$stage/*" -DestinationPath "dist/spotlight-pointer-windows-x86_64.zip" -Force
 
+          # Install WiX v5 CLI + UI extension and build per-user MSI installer
+          dotnet tool install --global wix --version 5.0.2
+          $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
+          wix extension add -g WixToolset.UI.wixext/5.0.2
+
+          $tag = "${{ github.ref_name }}"
+          if ($tag -match '^v?(\d+\.\d+\.\d+)(.*)$') {
+            $msiVer = $Matches[1]
+            $labelVer = $tag.TrimStart('v')
+          } else {
+            $msiVer = "0.3.0"
+            $labelVer = "0.3.0"
+          }
+
+          $msiOut = "dist/spotlight-pointer-$labelVer-x86_64.msi"
+          wix build install/windows/spotlight-pointer.wxs `
+            -ext WixToolset.UI.wixext `
+            -arch x64 `
+            -d "ProductVersion=$msiVer" `
+            -d "ExePath=app/target/release/spotlight-pointer.exe" `
+            -d "IconPath=app/assets/icon.ico" `
+            -d "LicenseRtfPath=install/windows/license.rtf" `
+            -o $msiOut
+
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x86_64
-          path: dist/spotlight-pointer-windows-x86_64.zip
+          path: |
+            dist/spotlight-pointer-windows-x86_64.zip
+            dist/*.msi
 
   build-linux:
     runs-on: ubuntu-24.04
