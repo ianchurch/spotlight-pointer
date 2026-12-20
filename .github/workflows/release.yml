@@ -1,0 +1,116 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+
+      - name: Test & build Windows release
+        working-directory: app
+        run: |
+          cargo test
+          cargo build --release
+
+      - name: Package Windows ZIP
+        shell: pwsh
+        run: |
+          $stage = "dist/spotlight-pointer-windows-x86_64"
+          New-Item -ItemType Directory -Path $stage -Force | Out-Null
+          Copy-Item "app/target/release/spotlight-pointer.exe" "$stage/"
+          Copy-Item "install/install-windows.ps1" "$stage/"
+          Copy-Item "README.md" "$stage/"
+          Copy-Item "LICENSE" "$stage/"
+          Compress-Archive -Path "$stage/*" -DestinationPath "dist/spotlight-pointer-windows-x86_64.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x86_64
+          path: dist/spotlight-pointer-windows-x86_64.zip
+
+  build-linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            pkg-config \
+            libudev-dev \
+            libgtk-3-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libgl1-mesa-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+
+      - name: Install cargo-deb
+        run: cargo install cargo-deb --locked
+
+      - name: Test, build & package Linux artifacts
+        run: |
+          cd app
+          cargo test
+          cargo build --release
+          chmod +x ../install/deb-scripts/postinst
+          cargo deb --no-build
+          cd ..
+          mkdir -p dist/spotlight-pointer-linux-x86_64
+          cp app/target/release/spotlight-pointer dist/spotlight-pointer-linux-x86_64/
+          cp install/install-ubuntu.sh dist/spotlight-pointer-linux-x86_64/
+          cp install/99-logitech-spotlight.rules dist/spotlight-pointer-linux-x86_64/
+          cp install/spotlight-pointer.desktop dist/spotlight-pointer-linux-x86_64/
+          cp app/assets/icon.png dist/spotlight-pointer-linux-x86_64/
+          cp README.md LICENSE dist/spotlight-pointer-linux-x86_64/
+          chmod +x dist/spotlight-pointer-linux-x86_64/install-ubuntu.sh
+          tar -C dist -czf dist/spotlight-pointer-linux-x86_64.tar.gz spotlight-pointer-linux-x86_64
+          cp app/target/debian/*.deb dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x86_64
+          path: |
+            dist/*.tar.gz
+            dist/*.deb
+
+  publish-release:
+    needs: [build-windows, build-linux]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        working-directory: artifacts
+        run: sha256sum * > SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          prerelease: ${{ contains(github.ref_name, '-rc') || contains(github.ref_name, '-beta') || contains(github.ref_name, '-alpha') }}
+          generate_release_notes: true
+          files: artifacts/*

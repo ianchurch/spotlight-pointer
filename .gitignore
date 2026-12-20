@@ -1,0 +1,30 @@
+# Rust build artifacts
+/app/target/
+**/target/
+
+# Local logs, scratch outputs, and screenshots
+*.log
+*.log.old
+/generated_output/
+/app/shots/
+/app/app/
+/app/mechanics.json
+/app/MECHANICS.md
+
+# Local workspace metadata (never commit)
+/craft.json
+/feed.json
+/transcript.json
+/usage.json
+/build-activity.log
+/investigation.cany/
+/capture/
+/checks/
+/inbox/
+/reference/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

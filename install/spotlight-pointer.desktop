@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Spotlight Pointer
+Comment=Laser Pointer, Magnifier & Clock overlay for Logitech Spotlight remote
+Exec=spotlight-pointer --panel
+Icon=spotlight-pointer
+Terminal=false
+Categories=Utility;Office;Presentation;
+Keywords=logitech;spotlight;presentation;pointer;magnifier;
+StartupNotify=false

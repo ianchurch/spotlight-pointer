@@ -1,0 +1,15 @@
+# udev rules for Logitech Spotlight & Presenter remotes (Bluetooth LE & USB)
+# Allows non-root users on Ubuntu/Linux to talk HID++ 2.0 over /dev/hidraw*
+# Install to: /etc/udev/rules.d/99-logitech-spotlight.rules
+# Then run: sudo udevadm control --reload-rules && sudo udevadm trigger
+
+# Bluetooth LE Logitech Spotlight / Spotlight Plus / R500s
+SUBSYSTEM=="hidraw", KERNELS=="*:046[Dd]:[Bb]503.*", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNELS=="*:046[Dd]:[Bb]504.*", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNELS=="*:046[Dd]:[Bb]505.*", MODE="0660", TAG+="uaccess"
+
+# USB Receiver Logitech Spotlight / R500 / Wireless Presenter
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c53e", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c53f", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c52e", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c538", MODE="0660", TAG+="uaccess"

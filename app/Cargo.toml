@@ -1,0 +1,62 @@
+[package]
+name = "spotlight-pointer"
+version = "0.3.0-rc.1"
+edition = "2021"
+description = "Lightweight, reliable open-source laser pointer, live magnifier, and clock overlay for Logitech Spotlight remotes (Windows & Linux)"
+license = "MIT"
+repository = "https://github.com/ianchurch/spotlight-pointer"
+readme = "../README.md"
+keywords = ["logitech", "spotlight", "presentation", "hidpp", "pointer"]
+categories = ["gui", "hardware-support"]
+
+[[bin]]
+name = "spotlight-pointer"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.29", features = ["default_fonts", "glow"] }
+egui = "0.29"
+hidapi = "2.6"
+image = "0.25"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+winapi = { version = "0.3", features = [
+    "errhandlingapi",
+    "handleapi",
+    "hidusage",
+    "libloaderapi",
+    "minwinbase",
+    "minwindef",
+    "processthreadsapi",
+    "shellapi",
+    "synchapi",
+    "sysinfoapi",
+    "tlhelp32",
+    "windef",
+    "wingdi",
+    "winerror",
+    "winnt",
+    "winuser",
+] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+x11rb = { version = "0.13", features = ["randr"] }
+
+[package.metadata.deb]
+maintainer = "Ian Church"
+depends = "$auto, libudev1"
+section = "utils"
+priority = "optional"
+maintainer-scripts = "../install/deb-scripts"
+assets = [
+    ["target/release/spotlight-pointer", "usr/bin/", "755"],
+    ["assets/icon.png", "usr/share/icons/hicolor/256x256/apps/spotlight-pointer.png", "644"],
+    ["../install/99-logitech-spotlight.rules", "etc/udev/rules.d/", "644"],
+    ["../install/spotlight-pointer.desktop", "usr/share/applications/", "644"],
+]
